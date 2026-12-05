@@ -10,6 +10,7 @@ document.addEventListener('DOMContentLoaded', () => {
     activeFloor: 1,
     activeCategory: 'all',
     selectedRoom: 'KL-101',
+    expandedRoom: null,
     selectedProgram: 'business',
     selectedJobCategory: 'all',
     selectedJobIndex: 0,
@@ -238,11 +239,13 @@ document.addEventListener('DOMContentLoaded', () => {
     return `Room ${room.room.replace('KL-', '')}`;
   }
 
-  // One line per person under the name: title, program + classes, email, phone (blank ones are left out).
-  function getRoomContactLines(room) {
-    return getRoomContacts(room)
-      .map(contact => [contact.title, contact.program, contact.email, contact.phone].filter(Boolean).join(' · '))
-      .filter(Boolean);
+  // Details shown when a directory row is opened: one block per person, blank fields left empty.
+  function renderContactDropdown(room) {
+    const fields = [['Room Number', 'room'], ['Name', 'name'], ['Title', 'title'], ['Program + Classes', 'program'], ['Email', 'email'], ['Phone Number', 'phone']];
+    return `<div class="dir-details">${getRoomContacts(room).map(contact => `
+      <dl class="dir-contact-card">${fields.map(([label, key]) => `
+        <div class="dir-contact-field"><dt>${label}:</dt><dd>${esc(contact[key] || '')}</dd></div>`).join('')}
+      </dl>`).join('')}</div>`;
   }
 
   function getRoomDisplayName(room) {
@@ -834,23 +837,28 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
         `;
       } else {
-        listContainer.innerHTML = filtered.map(item => `
-          <div class="dir-row-item ${item.room === state.selectedRoom ? 'selected' : ''}" data-room="${esc(item.room)}">
+        listContainer.innerHTML = filtered.map(item => {
+          const open = item.room === state.expandedRoom && getRoomContacts(item).length > 0;
+          return `
+          <div class="dir-row-item ${item.room === state.selectedRoom ? 'selected' : ''} ${open ? 'expanded' : ''}" data-room="${esc(item.room)}" aria-expanded="${open}">
             <div class="dir-row-left">
               <span class="dir-room-tag">${esc(item.room)}</span>
               <div>
                 <div class="dir-name-title">${esc(getRoomDisplayName(item))}</div>
                 <div class="dir-cat-sub">${esc(getRoomSubtitle(item))}</div>
-                ${getRoomContactLines(item).map(line => `<div class="dir-cat-sub dir-contact-line">${esc(line)}</div>`).join('')}
               </div>
             </div>
             <span class="dir-chevron">›</span>
           </div>
-        `).join('');
+          ${open ? renderContactDropdown(item) : ''}
+        `;
+        }).join('');
 
         listContainer.querySelectorAll('.dir-row-item').forEach(el => {
           el.addEventListener('click', () => {
             const rm = el.getAttribute('data-room');
+            // Tapping a name opens its details; tapping it again closes them.
+            state.expandedRoom = state.expandedRoom === rm ? null : rm;
             selectRoom(rm);
           });
         });
@@ -978,7 +986,9 @@ document.addEventListener('DOMContentLoaded', () => {
       setTimeout(() => {
         const activeRow = listContainer.querySelector(`.dir-row-item[data-room="${roomCode}"]`);
         if (activeRow) {
-          activeRow.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          // Scroll only the list (not the whole page) so the opened name stays at the top.
+          const delta = activeRow.getBoundingClientRect().top - listContainer.getBoundingClientRect().top;
+          if (typeof listContainer.scrollTo === 'function') listContainer.scrollTo({ top: listContainer.scrollTop + delta - 4, behavior: 'smooth' });
         }
       }, 50);
     }
