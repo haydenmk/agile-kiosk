@@ -361,7 +361,7 @@
     });
 
     // Directory contacts (faculty / staff per room)
-    const contacts = cleanList(src.contacts, { room: '', name: '', email: '' });
+    const contacts = cleanList(src.contacts, CONTACT_TEMPLATE);
     out.contacts = contacts
       ? contacts.filter(c => c.room.trim() && c.name.trim()).map(c => Object.assign(c, { email: c.email.trim() }))
       : clone(defaults.contacts);
@@ -476,6 +476,169 @@
     return sanitize(payload, defaults);
   }
 
+
+  // ------------------------------------------------- directory contacts + CSV
+  const CONTACT_TEMPLATE = { room: '', name: '', title: '', program: '', email: '', phone: '' };
+
+  // Column order of the downloadable template (and of a CSV with no header row).
+  const CONTACT_COLUMNS = [
+    { key: 'room',    label: 'Room Number',        aliases: ['room', 'roomnumber', 'roomno', 'roomnum', 'rm', 'location', 'office'] },
+    { key: 'name',    label: 'Name',               aliases: ['name', 'fullname', 'contact', 'person'] },
+    { key: 'title',   label: 'Title',              aliases: ['title', 'jobtitle', 'position', 'role'] },
+    { key: 'program', label: 'Program + Classes',  aliases: ['programclasses', 'programandclasses', 'programclass', 'program', 'classes', 'department', 'dept'] },
+    { key: 'email',   label: 'Email',              aliases: ['email', 'emailaddress', 'mail'] },
+    { key: 'phone',   label: 'Phone Number',       aliases: ['phonenumber', 'phone', 'telephone', 'tel', 'mobile', 'cell'] }
+  ];
+
+  /** Parse CSV text into rows of cells. Handles quotes, "" escapes, commas or line breaks inside quotes, a BOM, and ; or tab separators. */
+  function parseCSV(text) {
+    let src = String(text == null ? '' : text).replace(/^﻿/, '');
+    // Pick the separator that appears most in the first line (outside quotes).
+    const firstLine = (() => {
+      let q = false;
+      for (let i = 0; i < src.length; i++) {
+        const c = src[i];
+        if (c === '"') q = !q;
+        else if (!q && (c === '\n' || c === '\r')) return src.slice(0, i);
+      }
+      return src;
+    })();
+    const counts = { ',': 0, ';': 0, '\t': 0 };
+    let inQ = false;
+    for (const c of firstLine) {
+      if (c === '"') inQ = !inQ;
+      else if (!inQ && c in counts) counts[c]++;
+    }
+    const sep = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
+    const delim = counts[sep] > 0 ? sep : ',';
+
+    const rows = [];
+    let row = [];
+    let cell = '';
+    let quoted = false;
+    for (let i = 0; i < src.length; i++) {
+      const c = src[i];
+      if (quoted) {
+        if (c === '"') {
+          if (src[i + 1] === '"') { cell += '"'; i++; } else quoted = false;
+        } else cell += c;
+      } else if (c === '"' && cell === '') {
+        quoted = true;
+      } else if (c === delim) {
+        row.push(cell); cell = '';
+      } else if (c === '\n' || c === '\r') {
+        if (c === '\r' && src[i + 1] === '\n') i++;
+        row.push(cell); cell = '';
+        rows.push(row); row = [];
+      } else cell += c;
+    }
+    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+    return rows.filter(r => r.some(v => String(v).trim() !== ''));
+  }
+
+  /** Turn what someone typed ("110", "KL-110", "Ka Lama 110", "rm 104a") into a room code that exists on the map, or ''. */
+  function matchRoom(value, roomCodes) {
+    const raw = String(value || '').trim().toUpperCase();
+    if (!raw) return '';
+    const known = new Map(roomCodes.map(code => [String(code).toUpperCase(), code]));
+    if (known.has(raw)) return known.get(raw);
+    const compact = raw.replace(/KA\s*LAMA|ROOM|RM\.?|NO\.?|#/g, ' ').replace(/\s+/g, ' ').trim();
+    if (known.has(compact)) return known.get(compact);
+    const m = compact.match(/(?:KL[\s-]*)?(\d{3}[A-Z]?)\b/);
+    if (m && known.has(`KL-${m[1]}`)) return known.get(`KL-${m[1]}`);
+    const loose = compact.replace(/[\s-]+/g, '');
+    if (known.has(`KL-${loose}`)) return known.get(`KL-${loose}`);
+    return '';
+  }
+
+  /**
+   * Read a CSV of directory contacts.
+   * Returns { contacts, skipped: [{ line, reason }], warnings: [text], headerFound }.
+   * A first row of column names is used when it matches (in any order); otherwise
+   * the columns are read in this order: Room, Name, Title, Program, Email, Phone.
+   */
+  function contactsFromCSV(text, roomCodes) {
+    const rows = parseCSV(text);
+    const result = { contacts: [], skipped: [], warnings: [], headerFound: false };
+    if (!rows.length) return result;
+
+    const norm = v => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const headerCells = rows[0].map(norm);
+    const found = {};
+    CONTACT_COLUMNS.forEach(col => {
+      const idx = headerCells.findIndex(cell => col.aliases.includes(cell));
+      if (idx !== -1 && !Object.values(found).includes(idx)) found[col.key] = idx;
+    });
+    const matched = Object.keys(found).length;
+    let columns;
+    let start;
+    if (matched >= 2 && found.room !== undefined && found.name !== undefined) {
+      columns = found; start = 1; result.headerFound = true;
+    } else if (matched >= 2) {
+      result.warnings.push('The first row has column names but "Room Number" and "Name" were not both found, so nothing could be read.');
+      return result;
+    } else {
+      columns = {}; CONTACT_COLUMNS.forEach((col, i) => { columns[col.key] = i; }); start = 0;
+    }
+
+    const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const badEmails = [];
+    for (let i = start; i < rows.length; i++) {
+      const line = i + 1;
+      const get = key => (columns[key] === undefined ? '' : String(rows[i][columns[key]] || '').replace(/\s+/g, ' ').trim());
+      const entry = { room: '', name: get('name'), title: get('title'), program: get('program'), email: get('email'), phone: get('phone') };
+      const roomText = get('room');
+      if (!roomText && !entry.name) { result.skipped.push({ line, reason: 'Empty row' }); continue; }
+      if (!entry.name) { result.skipped.push({ line, reason: `No name (room ${roomText})` }); continue; }
+      if (!roomText) { result.skipped.push({ line, reason: `No room number (${entry.name})` }); continue; }
+      entry.room = matchRoom(roomText, roomCodes);
+      if (!entry.room) { result.skipped.push({ line, reason: `Room "${roomText}" is not on the map (${entry.name})` }); continue; }
+      if (entry.email && !emailOk.test(entry.email)) badEmails.push(`${entry.name} (${entry.email})`);
+      result.contacts.push(entry);
+    }
+    if (badEmails.length) result.warnings.push(`These emails look unusual, but were still imported: ${badEmails.slice(0, 5).join('; ')}${badEmails.length > 5 ? '…' : ''}`);
+    return result;
+  }
+
+  /**
+   * Combine imported contacts with the existing list.
+   * mode 'replace': the import becomes the whole list.
+   * mode 'add': new people are added; a person already in that room (same name) is updated
+   *             with whatever the CSV filled in, and cells left blank in the CSV keep their old value.
+   */
+  function mergeContacts(existing, incoming, mode) {
+    const key = c => `${c.room}|${c.name.trim().toLowerCase()}`;
+    if (mode === 'replace') {
+      const seen = new Map();
+      incoming.forEach(c => seen.set(key(c), Object.assign({}, CONTACT_TEMPLATE, c)));
+      return { contacts: [...seen.values()], added: seen.size, updated: 0 };
+    }
+    const list = existing.map(c => Object.assign({}, CONTACT_TEMPLATE, c));
+    const index = new Map(list.map((c, i) => [key(c), i]));
+    let added = 0;
+    let updated = 0;
+    incoming.forEach(c => {
+      const at = index.get(key(c));
+      if (at === undefined) {
+        index.set(key(c), list.length);
+        list.push(Object.assign({}, CONTACT_TEMPLATE, c));
+        added++;
+      } else {
+        ['title', 'program', 'email', 'phone'].forEach(f => { if (c[f]) list[at][f] = c[f]; });
+        updated++;
+      }
+    });
+    return { contacts: list, added, updated };
+  }
+
+  /** Text of a blank CSV the admins can fill in (a spreadsheet can open and re-save it). */
+  function contactsTemplateCSV() {
+    const q = v => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+    const header = CONTACT_COLUMNS.map(c => c.label).join(',');
+    const example = ['KL-110', 'Aloha Example', 'Lecturer', 'BUS 120 · BUS 150', 'example@hawaii.edu', '808-984-0000'].map(q).join(',');
+    return `${header}\r\n${example}\r\n`;
+  }
+
   window.KioskStore = {
     VIEWS,
     FLYER_THEMES,
@@ -484,6 +647,12 @@
     EVENT_FILTERS,
     MONTH_NAMES,
     IMAGES,
+    CONTACT_TEMPLATE,
+    CONTACT_COLUMNS,
+    parseCSV,
+    contactsFromCSV,
+    mergeContacts,
+    contactsTemplateCSV,
     clone,
     uniqueId,
     isoDate,

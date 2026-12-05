@@ -34,7 +34,7 @@ Staff can update kiosk content right on the touchscreen.
 | **Events** | The featured event card, and an **event calendar**: tap a day, add events with name, info, date, start/end time (or all day), building and room. Several events can share the same day and time |
 | **Slideshow** | The full-screen photo slides on the welcome screen: choose a photo, badge, title, tagline and gold tag (add, remove, reorder) |
 | **Programs** | Each program's description, degrees and career paths |
-| **People** | Program advisor names/emails and directory contacts (name + email per room) |
+| **People** | Program advisor names/emails and directory contacts (room, name, title, program + classes, email, phone), with CSV upload |
 | **Layout** | Add, remove, hide and reorder Main Menu tiles, change each tile's photo, and create custom info pages |
 | **Backup** | Download / restore a backup file, or reset to defaults |
 
@@ -87,6 +87,16 @@ Because this prototype is built with standard web technologies (HTML5, CSS3, Jav
    - Use the **Fullscreen** button for kiosk demonstrations.
 
 ---
+
+## 📇 Importing directory contacts from a CSV
+
+In **People → Import contacts from a CSV file**:
+
+1. Tap **Download blank template** (or make your own spreadsheet) with these columns: `Room Number, Name, Title, Program + Classes, Email, Phone Number`. Leave any cell blank.
+2. Save it as CSV (Excel / Google Sheets: *Save as* / *Download → CSV*) and choose the file.
+3. Check the preview, pick **Add to the current directory** (default) or **Replace every contact**, and tap **Import**.
+
+Notes: rooms can be written `110`, `KL-110` or `Ka Lama 110`; rows whose room is not on the map, or that have no name, are skipped and listed in the preview. In *Add* mode a person already in that room (same name) is updated with the cells the file fills in, and blank cells keep their old value. A file without a header row is read in the template's column order.
 
 ## 🗺️ Floor-map QR code
 

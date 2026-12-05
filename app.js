@@ -235,8 +235,14 @@ document.addEventListener('DOMContentLoaded', () => {
   function getRoomSubtitle(room) {
     const contacts = getRoomContacts(room);
     if (contacts.length === 0) return room.desc;
-    const emails = contacts.map(contact => contact.email).filter(Boolean);
-    return [`Room ${room.room.replace('KL-', '')}`, ...emails].join(' · ');
+    return `Room ${room.room.replace('KL-', '')}`;
+  }
+
+  // One line per person under the name: title, program + classes, email, phone (blank ones are left out).
+  function getRoomContactLines(room) {
+    return getRoomContacts(room)
+      .map(contact => [contact.title, contact.program, contact.email, contact.phone].filter(Boolean).join(' · '))
+      .filter(Boolean);
   }
 
   function getRoomDisplayName(room) {
@@ -472,7 +478,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Everything below is the DEFAULT content. Edits made in the admin panel are
   // saved in this browser (see content-store.js) and loaded on top of it.
   const defaultContacts = Object.entries(spreadsheetContacts).flatMap(([room, names]) =>
-    names.map(name => ({ room, name, email: '' }))
+    names.map(name => ({ room, name, title: '', program: '', email: '', phone: '' }))
   );
 
   const defaultContent = {
@@ -811,7 +817,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const filtered = floorRooms.filter(r => {
         const matchesCat = state.activeCategory === 'all' || r.category === state.activeCategory;
-        const contactText = getRoomContacts(r).map(c => `${c.name} ${c.email}`).join(' ');
+        const contactText = getRoomContacts(r).map(c => `${c.name} ${c.title || ''} ${c.program || ''} ${c.email} ${c.phone || ''}`).join(' ');
         const matchesQuery = !query ||
           r.room.toLowerCase().includes(query) ||
           r.name.toLowerCase().includes(query) ||
@@ -835,6 +841,7 @@ document.addEventListener('DOMContentLoaded', () => {
               <div>
                 <div class="dir-name-title">${esc(getRoomDisplayName(item))}</div>
                 <div class="dir-cat-sub">${esc(getRoomSubtitle(item))}</div>
+                ${getRoomContactLines(item).map(line => `<div class="dir-cat-sub dir-contact-line">${esc(line)}</div>`).join('')}
               </div>
             </div>
             <span class="dir-chevron">›</span>
