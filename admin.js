@@ -579,26 +579,122 @@
         })));
   }
 
+
+  // Upload a CSV of directory contacts: choose a file, check the preview, then apply it.
+  function csvImportSection(rooms) {
+    const codes = rooms.map(r => r.room);
+    const box = h('div', { class: 'adm-csv' });
+    const messageEl = h('p', { class: 'adm-msg', role: 'status' });
+    const fileInput = h('input', { type: 'file', accept: '.csv,text/csv,text/plain', class: 'adm-file', 'aria-label': 'Choose a CSV file' });
+    let mode = 'add';
+
+    const say = (text, isError) => {
+      messageEl.textContent = text;
+      messageEl.className = `adm-msg${isError ? ' error' : ' ok'}`;
+    };
+
+    function showPreview(result, fileName) {
+      box.replaceChildren();
+      const merged = KioskStore.mergeContacts(draft.contacts, result.contacts, mode);
+      const lines = [];
+      if (mode === 'replace') lines.push(`${merged.added} contact${merged.added === 1 ? '' : 's'} will replace the ${draft.contacts.length} now in the directory.`);
+      else lines.push(`${merged.added} new, ${merged.updated} updated (already in that room). Existing contacts not in the file stay as they are.`);
+
+      const modeAdd = h('input', { type: 'radio', name: 'adm-csv-mode', class: 'adm-check-box' });
+      const modeReplace = h('input', { type: 'radio', name: 'adm-csv-mode', class: 'adm-check-box' });
+      modeAdd.checked = mode === 'add';
+      modeReplace.checked = mode === 'replace';
+      modeAdd.addEventListener('change', () => { mode = 'add'; showPreview(result, fileName); });
+      modeReplace.addEventListener('change', () => { mode = 'replace'; showPreview(result, fileName); });
+
+      const sample = result.contacts.slice(0, 6);
+      const table = h('table', { class: 'adm-csv-table' },
+        h('thead', null, h('tr', null, KioskStore.CONTACT_COLUMNS.map(c => h('th', { text: c.label })))),
+        h('tbody', null, sample.map(c => h('tr', null, KioskStore.CONTACT_COLUMNS.map(col => h('td', { text: c[col.key] || '' }))))));
+
+      const applyBtn = mode === 'replace'
+        ? confirmButton(`Import ${result.contacts.length} contacts`, 'Tap again to replace all contacts', apply, 'primary')
+        : button(`Import ${result.contacts.length} contacts`, apply, 'primary');
+      applyBtn.disabled = result.contacts.length === 0;
+
+      function apply() {
+        draft.contacts = merged.contacts;
+        commitNow();
+        renderBody(`Imported ${merged.added} new and ${merged.updated} updated contact${merged.added + merged.updated === 1 ? '' : 's'} from ${fileName}.`);
+      }
+
+      box.append(...[
+        h('p', { class: 'adm-hint strong', text: `${fileName}: found ${result.contacts.length} contact${result.contacts.length === 1 ? '' : 's'}${result.headerFound ? '' : ' (no header row, so columns were read in the template order)'}.` }),
+        result.contacts.length ? h('div', { class: 'adm-csv-scroll' }, table) : null,
+        result.contacts.length > sample.length ? h('p', { class: 'adm-hint', text: `…and ${result.contacts.length - sample.length} more.` }) : null,
+        h('label', { class: 'adm-check' }, modeAdd, h('span', { text: 'Add to the current directory (recommended)' })),
+        h('label', { class: 'adm-check' }, modeReplace, h('span', { text: 'Replace every contact with this file' })),
+        h('p', { class: 'adm-hint', text: lines[0] }),
+        result.skipped.length ? h('div', { class: 'adm-csv-skipped' },
+          h('p', { class: 'adm-hint strong', text: `${result.skipped.length} row${result.skipped.length === 1 ? ' was' : 's were'} skipped:` }),
+          h('ul', null, result.skipped.slice(0, 8).map(sk => h('li', { text: `Row ${sk.line}: ${sk.reason}` }))),
+          result.skipped.length > 8 ? h('p', { class: 'adm-hint', text: `…and ${result.skipped.length - 8} more.` }) : null) : null,
+        result.warnings.map(w => h('p', { class: 'adm-hint', text: w })),
+        h('div', { class: 'adm-add-row' }, applyBtn, button('Cancel', () => { box.replaceChildren(); fileInput.value = ''; say('', false); }, 'ghost'))].flat().filter(Boolean));
+    }
+
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      box.replaceChildren();
+      if (file.size > 2 * 1024 * 1024) { say('That file is too large for a contact list (limit 2 MB).', true); return; }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = KioskStore.contactsFromCSV(String(reader.result), codes);
+        if (!result.contacts.length) {
+          const why = result.warnings[0] || (result.skipped.length ? `No rows could be used. First problem: row ${result.skipped[0].line}, ${result.skipped[0].reason}. Use the blank template, or make sure the first row names the columns.` : 'The file looks empty.');
+          say(why, true);
+          return;
+        }
+        say('', false);
+        mode = 'add';
+        showPreview(result, file.name);
+      };
+      reader.onerror = () => say('That file could not be read.', true);
+      reader.readAsText(file);
+    });
+
+    return section('Import contacts from a CSV file',
+      'Fill in a spreadsheet with the columns Room Number, Name, Title, Program + Classes, Email and Phone Number (leave any cell blank), save it as CSV, and upload it here. In Excel or Google Sheets use File → Save as / Download → CSV. You will see a preview before anything changes.',
+      h('div', { class: 'adm-add-row' }, button('Download blank template', () => {
+        const url = URL.createObjectURL(new Blob(['﻿' + KioskStore.contactsTemplateCSV()], { type: 'text/csv' }));
+        const link = h('a', { href: url, download: 'directory-contacts-template.csv' });
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }, 'ghost')),
+      fileInput, box, messageEl);
+  }
+
   function peopleTab() {
     const rooms = window.KioskApp.getRooms();
     const roomOptions = rooms.map(r => ({ value: r.room, label: `${r.room} · Floor ${r.floor}` }));
 
-    const searchInput = h('input', { class: 'adm-input', type: 'text', placeholder: 'Search name, room or email' });
+    const searchInput = h('input', { class: 'adm-input', type: 'text', placeholder: 'Search name, room, email or phone' });
     searchInput.setAttribute('autocomplete', 'off');
     searchInput.value = contactQuery;
 
     const contactList = listEditor(draft.contacts, {
       movable: false,
-      filter: c => !contactQuery || `${c.room} ${c.name} ${c.email}`.toLowerCase().includes(contactQuery),
+      filter: c => !contactQuery || `${c.room} ${c.name} ${c.title} ${c.program} ${c.email} ${c.phone}`.toLowerCase().includes(contactQuery),
       titleOf: c => `${c.room} · ${c.name || '(new contact — enter a name)'}`,
       renderItem: (c, i, refresh) => [
-        selectField('Room', roomOptions, () => c.room, v => { c.room = v; }, { onChange: refresh }),
-        textField('Name / title', c, 'name', { onInput: refresh }),
-        textField('Email', c, 'email', { placeholder: 'name@hawaii.edu' })
+        selectField('Room number', roomOptions, () => c.room, v => { c.room = v; }, { onChange: refresh }),
+        textField('Name', c, 'name', { onInput: refresh }),
+        textField('Title', c, 'title', { placeholder: 'e.g. Lecturer, Advisor' }),
+        textField('Program + Classes', c, 'program', { placeholder: 'e.g. Business · BUS 120, BUS 150' }),
+        textField('Email', c, 'email', { placeholder: 'name@hawaii.edu' }),
+        textField('Phone number', c, 'phone', { placeholder: '808-984-0000' })
       ],
       adds: [{
         label: '+ Add contact',
-        make: () => ({ room: rooms.length ? rooms[0].room : 'KL-101', name: '', email: '' })
+        make: () => Object.assign({}, KioskStore.CONTACT_TEMPLATE, { room: rooms.length ? rooms[0].room : 'KL-101' })
       }]
     });
     searchInput.addEventListener('input', () => {
@@ -617,7 +713,8 @@
 
     return h('div', null,
       section('Program advisors', 'Name and email shown on each Business Programs screen.', advisorCards),
-      section('Directory contacts', 'Faculty and staff shown in the Building Directory. Emails appear under the name and are searchable.',
+      csvImportSection(rooms),
+      section('Directory contacts', 'Faculty and staff shown in the Building Directory. Title, program, email and phone appear under the name, and all of them are searchable.',
         h('label', { class: 'adm-field' }, h('span', { class: 'adm-label', text: 'Find a contact' }), searchInput),
         contactList));
   }
