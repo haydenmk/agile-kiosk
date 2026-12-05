@@ -2978,3 +2978,25 @@ body.ada-reach #kiosk-app {
   white-space: nowrap;
   color: var(--uhmc-navy);
 }
+
+/* Directory: details dropdown under an opened name */
+.dir-row-item.expanded {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  margin-bottom: 0;
+}
+.dir-row-item .dir-chevron { transition: transform 0.2s ease; }
+.dir-row-item.expanded .dir-chevron { transform: rotate(90deg); }
+.dir-details {
+  margin: -6px 0 8px;
+  padding: 8px 12px 10px;
+  background: #ffffff;
+  border: 1px solid var(--uh-gold);
+  border-top: none;
+  border-radius: 0 0 12px 12px;
+}
+.dir-contact-card { margin: 0; padding: 6px 0; }
+.dir-contact-card + .dir-contact-card { border-top: 1px dashed #c9d8e1; margin-top: 4px; padding-top: 10px; }
+.dir-contact-field { display: flex; gap: 6px; font-size: 12px; line-height: 1.6; min-height: 19px; }
+.dir-contact-field dt { font-weight: 700; color: var(--text-dim); flex-shrink: 0; margin: 0; }
+.dir-contact-field dd { margin: 0; color: var(--text-primary); overflow-wrap: anywhere; }

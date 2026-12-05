@@ -96,6 +96,8 @@ In **People → Import contacts from a CSV file**:
 2. Save it as CSV (Excel / Google Sheets: *Save as* / *Download → CSV*) and choose the file.
 3. Check the preview, pick **Add to the current directory** (default) or **Replace every contact**, and tap **Import**.
 
+On the kiosk, tapping a name in the Building Directory opens a dropdown listing Room Number, Name, Title, Program + Classes, Email and Phone Number (blank when not filled in); tapping it again closes it.
+
 Notes: rooms can be written `110`, `KL-110` or `Ka Lama 110`; rows whose room is not on the map, or that have no name, are skipped and listed in the preview. In *Add* mode a person already in that room (same name) is updated with the cells the file fills in, and blank cells keep their old value. A file without a header row is read in the template's column order.
 
 ## 🗺️ Floor-map QR code
